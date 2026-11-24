@@ -103,14 +103,22 @@ int read_text(const char *prompt, char *buffer, int max_len)
     }
 }
 
-int calc_day(int day, int hour, int hours)
+int hours_until_night(const GameTime *clock)
 {
-    return day + (hour + hours) / hours_in_day;
+    return (NIGHT_HOUR - clock->hour + HOURS_IN_DAY) % HOURS_IN_DAY;
 }
 
-int calc_hour(int hour, int hours)
+void advance_time(GameTime *clock, int hours)
 {
-    return (hour + hours) % hours_in_day;
+    int total = clock->hour + hours;
+    clock->day += total / HOURS_IN_DAY;
+    clock->hour = total % HOURS_IN_DAY;
+}
+
+void sleep_until_morning(GameTime *clock)
+{
+    clock->day++;
+    clock->hour = MORNING_HOUR;
 }
 
 void print_time(int day, int hour)

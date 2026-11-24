@@ -9,7 +9,7 @@
 typedef enum {
     MENU_EXIT, MENU_CREATE, MENU_CARD, MENU_INVENTORY, MENU_PUT, MENU_DROP,
     MENU_DEDUPLICATE, MENU_SEARCH, MENU_DIARY, MENU_UNPACK, MENU_ADVENTURE,
-    MENU_CLOCK, MENU_WORK
+    MENU_TIME
 } MenuAction;
 
 static void print_menu(const Player *player)
@@ -23,8 +23,7 @@ static void print_menu(const Player *player)
          "[4] Положить предмет в слот\n[5] Выбросить предмет\n"
          "[6] Устранить дубликаты\n[7] Найти предмет по названию\n"
          "[8] Записать состояние в дневник\n[9] Расшифровать карту (input.txt)\n"
-         "[10] Отправиться в приключение\n[11] Посмотреть на часы\n"
-         "[12] Промотать время (Поработать)");
+         "[10] Отправиться в приключение\n[11] Время и режим дня");
 }
 
 static void recreate_player(Player **player)
@@ -47,41 +46,62 @@ static int needs_player(MenuAction action)
     return (action >= MENU_CARD && action <= MENU_DIARY) || action == MENU_ADVENTURE;
 }
 
-static void dispatch(MenuAction action, Player **player, int *day, int *hour,
+static void time_menu(GameTime *clock, Player *player)
+{
+    enum { BACK, SHOW_CLOCK, WAIT, SLEEP };
+    int action;
+    while (read_int("\n[0] Назад | [1] Часы | [2] Ждать | [3] Лечь спать",
+                    BACK, SLEEP, &action) && action != BACK) {
+        if (action == SHOW_CLOCK) {
+            print_time(clock->day, clock->hour);
+        } else if (action == WAIT) {
+            int limit = hours_until_night(clock);
+            int hours;
+            if (limit == 0) {
+                puts("Уже 02:00. Чтобы продолжить, нужно лечь спать.");
+            } else if (read_int("Сколько часов ждать", 1, limit, &hours)) {
+                advance_time(clock, hours);
+                print_time(clock->day, clock->hour);
+            }
+        } else if (player == NULL) {
+            puts("Сначала создайте персонажа в пункте [1].");
+        } else {
+            sleep_until_morning(clock);
+            player->hp = player->max_hp;
+            player->stamina = player->max_stamina;
+            puts("Вы отдохнули.");
+            print_time(clock->day, clock->hour);
+        }
+    }
+}
+
+static void dispatch(MenuAction action, Player **player, GameTime *clock,
                      char item_names[max_items][max_name_len])
 {
     Player *hero = *player;
-    int hours;
     if (hero == NULL && needs_player(action)) {
         puts("Сначала создайте персонажа в пункте [1].");
         return;
     }
     switch (action) {
         case MENU_CREATE: recreate_player(player); break;
-        case MENU_CARD: player_card(hero, *day, *hour, item_names); break;
+        case MENU_CARD: player_card(hero, clock->day, clock->hour, item_names); break;
         case MENU_INVENTORY: write_inventory(stdout, hero->inventory, item_names); break;
         case MENU_PUT: menu_put_item(hero, item_names); break;
         case MENU_DROP: menu_drop_item(hero, item_names); break;
         case MENU_DEDUPLICATE: menu_remove_duplicates(hero, item_names); break;
         case MENU_SEARCH: menu_search_item(hero, item_names); break;
-        case MENU_DIARY: menu_diary(hero, *day, *hour, item_names); break;
+        case MENU_DIARY: menu_diary(hero, clock->day, clock->hour, item_names); break;
         case MENU_UNPACK: menu_unpack_map(); break;
         case MENU_ADVENTURE: adventure(); break;
-        case MENU_CLOCK: print_time(*day, *hour); break;
-        case MENU_WORK:
-            if (read_int("Сколько часов работать", 0, max_work_hours, &hours)) {
-                *day = calc_day(*day, *hour, hours);
-                *hour = calc_hour(*hour, hours);
-                print_time(*day, *hour);
-            }
-            break;
+        case MENU_TIME: time_menu(clock, hero); break;
         case MENU_EXIT: break;
     }
 }
 
 int main(void)
 {
-    int day = 1, hour = 8;
+    GameTime clock = {.day = 1, .hour = MORNING_HOUR};
     Player *player = NULL;
     char item_names[max_items][max_name_len];
     int choice;
@@ -96,11 +116,11 @@ int main(void)
     }
     while (!feof(stdin) && !ferror(stdin)) {
         print_menu(player);
-        if (!read_int("Введите действие", MENU_EXIT, MENU_WORK, &choice) ||
+        if (!read_int("Введите действие", MENU_EXIT, MENU_TIME, &choice) ||
             choice == MENU_EXIT) {
             break;
         }
-        dispatch((MenuAction)choice, &player, &day, &hour, item_names);
+        dispatch((MenuAction)choice, &player, &clock, item_names);
     }
     player_destroy(player);
     puts("Вы вышли из игры");

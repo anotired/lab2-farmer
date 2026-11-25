@@ -5,7 +5,12 @@
 #include <ctype.h>
 #include <limits.h>
 
-void forest_free(Forest *forest)
+#define STEP_STAMINA 1
+#define PORTAL_STAMINA 5
+#define PORTAL_HOURS 1
+#define GOLD_PER_FLOOR 10
+
+void forest_free(Map *forest)
 {
     int y;
     if (forest->cells != NULL) {
@@ -17,7 +22,7 @@ void forest_free(Forest *forest)
     forest->cells = NULL;
 }
 
-int forest_generate(Forest *forest)
+int forest_generate(Map *forest, Player *player)
 {
     int x;
     int y;
@@ -43,13 +48,13 @@ int forest_generate(Forest *forest)
                 ? (rand() % 2 == 0 ? forest_tree : forest_rock) : forest_empty;
         }
     }
-    forest->x = rand() % forest->width;
-    forest->y = rand() % forest->height;
+    player->x = rand() % forest->width;
+    player->y = rand() % forest->height;
     camp_x = rand() % forest->width;
     camp_y = rand() % forest->height;
     /* Свободные строка и столбец связывают старт с лагерем и краями. */
     for (x = 0; x < forest->width; x++) {
-        forest->cells[forest->y][x] = forest_empty;
+        forest->cells[player->y][x] = forest_empty;
     }
     for (y = 0; y < forest->height; y++) {
         forest->cells[y][camp_x] = forest_empty;
@@ -58,7 +63,7 @@ int forest_generate(Forest *forest)
     return 1;
 }
 
-void forest_draw(const Forest *forest)
+void forest_draw(const Map *forest, const Player *player)
 {
     int x;
     int y;
@@ -66,14 +71,14 @@ void forest_draw(const Forest *forest)
            forest->width, forest->height, forest->distance, forest->crossings);
     for (y = 0; y < forest->height; y++) {
         for (x = 0; x < forest->width; x++) {
-            putchar(x == forest->x && y == forest->y ? forest_hero : forest->cells[y][x]);
+            putchar(x == player->x && y == player->y ? forest_hero : forest->cells[y][x]);
         }
         putchar('\n');
     }
     puts("@ — герой, T — дерево, R — камень, ^ — лагерь, P — портал.");
 }
 
-static int forest_place_portal(Forest *forest)
+static int forest_place_portal(Map *forest, const Player *player)
 {
     int total = forest->width * forest->height;
     int *queue = malloc((size_t)total * sizeof(*queue));
@@ -90,14 +95,14 @@ static int forest_place_portal(Forest *forest)
         free(seen);
         return 0;
     }
-    queue[tail++] = forest->y * forest->width + forest->x;
+    queue[tail++] = player->y * forest->width + player->x;
     seen[queue[0]] = 1;
     while (head < tail) {
         int cell = queue[head++];
         int x = cell % forest->width;
         int y = cell / forest->width;
         if (forest->cells[y][x] == forest_empty &&
-            (x != forest->x || y != forest->y)) {
+            (x != player->x || y != player->y)) {
             count++;
             if (rand() % count == 0) {
                 selected = cell;
@@ -125,10 +130,10 @@ static int forest_place_portal(Forest *forest)
     return 1;
 }
 
-int forest_move(Forest *forest, int dx, int dy)
+int forest_move(Map *forest, Player *player, int dx, int dy)
 {
-    int x = forest->x + dx;
-    int y = forest->y + dy;
+    int x = player->x + dx;
+    int y = player->y + dy;
     int crossed = x < 0 || x >= forest->width || y < 0 || y >= forest->height;
     x = (x + forest->width) % forest->width;
     y = (y + forest->height) % forest->height;
@@ -136,8 +141,8 @@ int forest_move(Forest *forest, int dx, int dy)
         puts("Путь закрыт препятствием.");
         return 0;
     }
-    forest->x = x;
-    forest->y = y;
+    player->x = x;
+    player->y = y;
     if (crossed) {
         if (forest->crossings < INT_MAX) {
             forest->crossings++;
@@ -145,17 +150,17 @@ int forest_move(Forest *forest, int dx, int dy)
         puts("Вы пересекли край и оказались на другой стороне того же леса.");
     }
     if (forest->cells[y][x] == forest_portal) {
-        if (forest->distance < INT_MAX) {
+        if (forest->distance < INT_MAX - 1) {
             forest->distance++;
         }
-        if (!forest_generate(forest)) {
+        if (!forest_generate(forest, player)) {
             return -1;
         }
         puts("Портал перенёс вас на новый участок леса.");
         return 1;
     }
     if (forest->crossings >= forest_portal_crossings && !forest->has_portal) {
-        if (!forest_place_portal(forest)) {
+        if (!forest_place_portal(forest, player)) {
             return -1;
         }
     }
@@ -164,20 +169,13 @@ int forest_move(Forest *forest, int dx, int dy)
 
 static int adventure_command(void)
 {
-    char line[adventure_line_size];
+    char line[line_size];
     char command;
     char extra;
-    int ch;
     for (;;) {
         printf("W/A/S/D — движение, Q — домой из лагеря: ");
-        if (fgets(line, sizeof(line), stdin) == NULL) {
+        if (!read_line(line, sizeof(line))) {
             return EOF;
-        }
-        if (strchr(line, '\n') == NULL && !feof(stdin)) {
-            while ((ch = getchar()) != '\n' && ch != EOF) {
-            }
-            puts("Ошибка: введите одну команду W, A, S, D или Q.");
-            continue;
         }
         if (sscanf(line, " %c %c", &command, &extra) == 1) {
             command = (char)toupper((unsigned char)command);
@@ -189,37 +187,77 @@ static int adventure_command(void)
     }
 }
 
-void adventure(void)
+static void destroy_map(Map *forest)
 {
-    Forest forest = {0};
-    int command;
-    int dx;
-    int dy;
-    if (!forest_generate(&forest)) {
+    forest_free(forest);
+    printf("Память структуры по адресу %p освобождена\n", (void *)forest);
+    free(forest);
+}
+
+static void pay_for_move(Player *player, GameTime *clock, int floor, int changed_floor)
+{
+    int cost = changed_floor ? PORTAL_STAMINA : STEP_STAMINA;
+    player->stamina = player->stamina > cost ? player->stamina - cost : 0;
+    if (changed_floor) {
+        long long gold = player->gold + (long long)GOLD_PER_FLOOR * floor;
+        player->gold = gold > INT_MAX ? INT_MAX : (int)gold;
+        advance_time(clock, PORTAL_HOURS);
+    }
+}
+
+void adventure(Player *player, GameTime *clock)
+{
+    if (player->stamina == 0 || clock->hour == NIGHT_HOUR) {
+        puts("Для похода нужны силы и время до 02:00. Сначала отдохните.");
+        return;
+    }
+    Map *forest = calloc(1, sizeof(*forest));
+    if (forest == NULL) {
         puts("Не удалось выделить память для леса.");
         return;
     }
+    if (!forest_generate(forest, player)) {
+        puts("Не удалось выделить память для леса.");
+        destroy_map(forest);
+        return;
+    }
     for (;;) {
-        forest_draw(&forest);
-        command = adventure_command();
+        printf("\nHP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
+               player->hp, player->max_hp, player->stamina, player->max_stamina,
+               player->gold, forest->distance + 1, clock->hour);
+        forest_draw(forest, player);
+        int command = adventure_command();
         if (command == EOF) {
             puts("\nВвод закрыт. Приключение завершено.");
             break;
         }
         if (command == 'Q') {
-            if (forest.cells[forest.y][forest.x] == forest_camp) {
+            if (forest->cells[player->y][player->x] == forest_camp) {
                 puts("Вы вернулись домой из лагеря.");
                 break;
             }
             puts("Вернуться домой можно только из лагеря ^.");
             continue;
         }
-        dx = (command == 'D') - (command == 'A');
-        dy = (command == 'S') - (command == 'W');
-        if (forest_move(&forest, dx, dy) < 0) {
+
+        int dx = (command == 'D') - (command == 'A');
+        int dy = (command == 'S') - (command == 'W');
+        int previous_distance = forest->distance;
+        int moved = forest_move(forest, player, dx, dy);
+        if (moved < 0) {
             puts("Не удалось выделить память. Приключение завершено.");
             break;
         }
+        if (moved == 0) {
+            continue;
+        }
+        pay_for_move(player, clock, forest->distance + 1, forest->distance != previous_distance);
+        if (player->stamina == 0 || clock->hour == NIGHT_HOUR) {
+            int fee = player->gold / 2;
+            player->gold -= fee;
+            printf("Герой упал без сил. Спасатели доставили его домой за %d золота.\n", fee);
+            break;
+        }
     }
-    forest_free(&forest);
+    destroy_map(forest);
 }

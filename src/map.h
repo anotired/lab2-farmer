@@ -1,7 +1,8 @@
 #ifndef MAP_H
 #define MAP_H
 
-#define adventure_line_size 256
+#include "player.h"
+#include "utils.h"
 #define forest_min_size 5
 #define forest_max_size 30
 #define forest_obstacle_percent 20
@@ -13,21 +14,19 @@
 #define forest_portal 'P'
 #define forest_hero '@'
 
-typedef struct {
+typedef struct Map {
     char **cells;
     int width;
     int height;
-    int x;
-    int y;
     int distance;
     int crossings;
     int has_portal;
-} Forest;
+} Map;
 
-void forest_free(Forest *forest);
-int forest_generate(Forest *forest);
-void forest_draw(const Forest *forest);
-int forest_move(Forest *forest, int dx, int dy);
-void adventure(void);
+void forest_free(Map *forest);
+int forest_generate(Map *forest, Player *player);
+void forest_draw(const Map *forest, const Player *player);
+int forest_move(Map *forest, Player *player, int dx, int dy);
+void adventure(Player *player, GameTime *clock);
 
 #endif

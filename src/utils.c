@@ -59,8 +59,7 @@ int read_int(const char *prompt, int min, int max, int *result)
     while (1) {
         printf("%s (%d-%d): ", prompt, min, max);
         if (!read_line(line, line_size)) {
-            printf("\nВвод закрыт. Выход из программы.\n");
-            exit(0);
+            return 0;
         }
         errno = 0;
         start = line;
@@ -89,8 +88,7 @@ int read_text(const char *prompt, char *buffer, int max_len)
     while (1) {
         printf("%s", prompt);
         if (!read_line(line, line_size)) {
-            printf("\nВвод закрыт. Выход из программы.\n");
-            exit(0);
+            return 0;
         }
         if (strlen(line) == 0) {
             printf("Ошибка: строка не должна быть пустой!\n");
@@ -128,9 +126,9 @@ void print_time(int day, int hour)
 
 int unpack_line(const char *packed, char *result, int result_size)
 {
-    int i = 0;       
-    int len = 0;     
-    int count;       
+    int i = 0;
+    int len = 0;
+    int count;
     int k;
     char symbol;
 
@@ -253,5 +251,3 @@ void menu_unpack_map(void)
         printf("Результат записан в %s\n", output_file);
     }
 }
-
-

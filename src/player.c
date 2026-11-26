@@ -158,6 +158,53 @@ void menu_diary(const Player *player, int day, int hour,
 }
 
 
+static Farmhouse farmhouse_for_level(HouseLevel level)
+{
+    enum {
+        NO_UPGRADE = 0, HUT_COST = 20, HOME_COST = 50, MANSION_COST = 100,
+        TENT_COMFORT = 70, FULL_COMFORT = 100, NO_BONUS = 0,
+        HOME_BONUS = 15, MANSION_BONUS = 30
+    };
+    const Farmhouse homes[HOUSE_LEVELS] = {
+        [HOUSE_TENT] = {HOUSE_TENT, "Палатка", HUT_COST, TENT_COMFORT, NO_BONUS},
+        [HOUSE_HUT] = {HOUSE_HUT, "Хижина", HOME_COST, FULL_COMFORT, NO_BONUS},
+        [HOUSE_HOME] = {HOUSE_HOME, "Дом", MANSION_COST, FULL_COMFORT, HOME_BONUS},
+        [HOUSE_MANSION] = {HOUSE_MANSION, "Особняк", NO_UPGRADE, FULL_COMFORT, MANSION_BONUS}
+    };
+    return homes[level];
+}
+
+void player_rest(Player *player)
+{
+    enum { PERCENT_BASE = 100 };
+    player->hp = player->max_hp;
+    player->stamina = player->max_stamina * player->house.comfort_percent / PERCENT_BASE
+                      + player->house.morning_bonus;
+}
+
+void menu_upgrade_house(Player *player)
+{
+    Farmhouse current = player->house;
+    printf("Текущее жильё: %s. Золото: %d.\n", current.name, player->gold);
+    if (current.level == HOUSE_MANSION) {
+        puts("Жильё улучшено до максимального уровня.");
+        return;
+    }
+
+    Farmhouse next = farmhouse_for_level(current.level + 1);
+    printf("Следующий уровень: %s. Стоимость: %d золота.\n", next.name, current.upgrade_cost);
+    if (player->gold < current.upgrade_cost) {
+        puts("Недостаточно золота для улучшения.");
+        return;
+    }
+    int confirm;
+    if (read_int("Купить улучшение? 0 — нет, 1 — да", 0, 1, &confirm) && confirm) {
+        player->gold -= current.upgrade_cost;
+        player->house = next;
+        printf("Жильё улучшено: %s. Осталось золота: %d.\n", next.name, player->gold);
+    }
+}
+
 Player *player_create(void)
 {
     Player initial = {
@@ -173,6 +220,7 @@ Player *player_create(void)
         puts("Не удалось выделить память для персонажа.");
         return NULL;
     }
+    initial.house = farmhouse_for_level(HOUSE_TENT);
     *player = initial;
     return player;
 }
@@ -191,6 +239,8 @@ void player_card(const Player *player, int day, int hour,
     printf("\n===== Карточка: %s =====\n", player->name);
     printf("HP: %d/%d | Выносливость: %d/%d | Золото: %d\n",
            player->hp, player->max_hp, player->stamina, player->max_stamina, player->gold);
+    printf("Жильё: %s | Восстановление выносливости: %d%% | Утренний бонус: +%d\n",
+           player->house.name, player->house.comfort_percent, player->house.morning_bonus);
     print_time(day, hour);
     write_inventory(stdout, player->inventory, item_names);
 }

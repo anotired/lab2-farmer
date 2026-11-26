@@ -9,7 +9,7 @@
 typedef enum {
     MENU_EXIT, MENU_CREATE, MENU_CARD, MENU_INVENTORY, MENU_PUT, MENU_DROP,
     MENU_DEDUPLICATE, MENU_SEARCH, MENU_DIARY, MENU_UNPACK, MENU_ADVENTURE,
-    MENU_TIME
+    MENU_TIME, MENU_UPGRADE_HOUSE
 } MenuAction;
 
 static void print_menu(const Player *player)
@@ -23,7 +23,7 @@ static void print_menu(const Player *player)
          "[4] Положить предмет в слот\n[5] Выбросить предмет\n"
          "[6] Устранить дубликаты\n[7] Найти предмет по названию\n"
          "[8] Записать состояние в дневник\n[9] Расшифровать карту (input.txt)\n"
-         "[10] Отправиться в приключение\n[11] Время и режим дня");
+         "[10] Отправиться в приключение\n[11] Время и режим дня\n[12] Улучшить жильё");
 }
 
 static void recreate_player(Player **player)
@@ -43,7 +43,8 @@ static void recreate_player(Player **player)
 
 static int needs_player(MenuAction action)
 {
-    return (action >= MENU_CARD && action <= MENU_DIARY) || action == MENU_ADVENTURE;
+    return (action >= MENU_CARD && action <= MENU_DIARY) ||
+           action == MENU_ADVENTURE || action == MENU_UPGRADE_HOUSE;
 }
 
 static void time_menu(GameTime *clock, Player *player)
@@ -67,8 +68,7 @@ static void time_menu(GameTime *clock, Player *player)
             puts("Сначала создайте персонажа в пункте [1].");
         } else {
             sleep_until_morning(clock);
-            player->hp = player->max_hp;
-            player->stamina = player->max_stamina;
+            player_rest(player);
             puts("Вы отдохнули.");
             print_time(clock->day, clock->hour);
         }
@@ -95,6 +95,7 @@ static void dispatch(MenuAction action, Player **player, GameTime *clock,
         case MENU_UNPACK: menu_unpack_map(); break;
         case MENU_ADVENTURE: adventure(hero, clock); break;
         case MENU_TIME: time_menu(clock, hero); break;
+        case MENU_UPGRADE_HOUSE: menu_upgrade_house(hero); break;
         case MENU_EXIT: break;
     }
 }
@@ -116,7 +117,7 @@ int main(void)
     }
     while (!feof(stdin) && !ferror(stdin)) {
         print_menu(player);
-        if (!read_int("Введите действие", MENU_EXIT, MENU_TIME, &choice) ||
+        if (!read_int("Введите действие", MENU_EXIT, MENU_UPGRADE_HOUSE, &choice) ||
             choice == MENU_EXIT) {
             break;
         }

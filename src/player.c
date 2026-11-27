@@ -5,6 +5,8 @@
 
 #define diary_file "diary.txt"
 #define no_item (-1)
+#define START_ATTACK 5
+#define START_DEFENSE 2
 #define START_HP 100
 #define START_STAMINA 50
 
@@ -208,6 +210,7 @@ void menu_upgrade_house(Player *player)
 Player *player_create(void)
 {
     Player initial = {
+        .attack = START_ATTACK, .defense = START_DEFENSE,
         .hp = START_HP, .max_hp = START_HP,
         .stamina = START_STAMINA, .max_stamina = START_STAMINA,
         .inventory = {1, 2, 3, 4, 8, 2, 5, 7, 8, 1}
@@ -241,6 +244,7 @@ void player_card(const Player *player, int day, int hour,
            player->hp, player->max_hp, player->stamina, player->max_stamina, player->gold);
     printf("Жильё: %s | Восстановление выносливости: %d%% | Утренний бонус: +%d\n",
            player->house.name, player->house.comfort_percent, player->house.morning_bonus);
+    printf("Атака: %d | Защита: %d\n", player->attack, player->defense);
     print_time(day, hour);
     write_inventory(stdout, player->inventory, item_names);
 }

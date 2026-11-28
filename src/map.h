@@ -2,6 +2,7 @@
 #define MAP_H
 
 #include "player.h"
+#include "entity.h"
 #include "utils.h"
 #define forest_min_size 5
 #define forest_max_size 30
@@ -16,6 +17,7 @@
 
 typedef struct Map {
     char **cells;
+    Entity *entities; /* Индекс клетки: y * width + x. */
     int width;
     int height;
     int distance;

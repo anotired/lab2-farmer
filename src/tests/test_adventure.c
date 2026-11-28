@@ -21,7 +21,7 @@ static void test_generation(void)
             for (x = 0; x < forest.width; x++) {
                 char tile = forest.cells[y][x];
                 assert(tile == forest_empty || tile == forest_camp ||
-                       tile == forest_tree || tile == forest_rock);
+                       tile == ENT_HEAL || tile == ENT_MONSTER || tile == forest_tree || tile == forest_rock);
                 camps += tile == forest_camp;
             }
         }

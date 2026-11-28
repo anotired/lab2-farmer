@@ -20,6 +20,35 @@ void forest_free(Map *forest)
         free(forest->cells);
     }
     forest->cells = NULL;
+    if (forest->entities != NULL) {
+        printf("Память массива сущностей по адресу %p освобождена\n", (void *)forest->entities);
+        free(forest->entities);
+        forest->entities = NULL;
+    }
+}
+
+static int populate_floor(Map *forest, const Player *player)
+{
+    enum { PERCENT = 100, HEAL_CHANCE = 4, MONSTER_CHANCE = 6 };
+    int area = forest->width * forest->height;
+    forest->entities = calloc((size_t)area, sizeof(*forest->entities));
+    if (forest->entities == NULL) {
+        return 0;
+    }
+    for (int i = 0; i < area; ++i) {
+        int x = i % forest->width, y = i / forest->width;
+        char tile = forest->cells[y][x];
+        if (tile == forest_empty && (x != player->x || y != player->y)) {
+            int roll = rand() % PERCENT;
+            if (roll < HEAL_CHANCE) tile = ENT_HEAL;
+            else if (roll < HEAL_CHANCE + MONSTER_CHANCE) tile = ENT_MONSTER;
+        }
+        if (tile == ENT_TREE || tile == ENT_ROCK || tile == ENT_HEAL || tile == ENT_MONSTER) {
+            forest->entities[i] = entity_create((EntityType)tile, forest->distance + 1);
+            forest->cells[y][x] = tile;
+        }
+    }
+    return 1;
 }
 
 int forest_generate(Map *forest, Player *player)
@@ -60,7 +89,7 @@ int forest_generate(Map *forest, Player *player)
         forest->cells[y][camp_x] = forest_empty;
     }
     forest->cells[camp_y][camp_x] = forest_camp;
-    return 1;
+    return populate_floor(forest, player);
 }
 
 void forest_draw(const Map *forest, const Player *player)
@@ -75,7 +104,7 @@ void forest_draw(const Map *forest, const Player *player)
         }
         putchar('\n');
     }
-    puts("@ — герой, T — дерево, R — камень, ^ — лагерь, P — портал.");
+    puts("@ — герой, T — дерево, R — камень, ^ — лагерь, P — портал, + — ягоды, M — монстр.");
 }
 
 static int forest_place_portal(Map *forest, const Player *player)

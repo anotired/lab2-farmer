@@ -10,5 +10,15 @@ typedef struct Entity {
     int hp, attack, defense, drop_item_id;
 } Entity;
 
+#include "player.h"
+
+#define EVENT_SIZE 256
+typedef struct Trip {
+    char event[EVENT_SIZE];
+    int resources, victories;
+} Trip;
+
+void entity_interact(Entity *entity, Player *player, Trip *trip,
+                     char names[max_items][max_name_len]);
 Entity entity_create(EntityType type, int floor);
 #endif

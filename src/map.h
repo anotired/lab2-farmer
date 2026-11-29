@@ -29,6 +29,6 @@ void forest_free(Map *forest);
 int forest_generate(Map *forest, Player *player);
 void forest_draw(const Map *forest, const Player *player);
 int forest_move(Map *forest, Player *player, int dx, int dy);
-void adventure(Player *player, GameTime *clock);
+void adventure(Player *player, GameTime *clock, char names[max_items][max_name_len]);
 
 #endif

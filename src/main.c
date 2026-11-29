@@ -93,7 +93,7 @@ static void dispatch(MenuAction action, Player **player, GameTime *clock,
         case MENU_SEARCH: menu_search_item(hero, item_names); break;
         case MENU_DIARY: menu_diary(hero, clock->day, clock->hour, item_names); break;
         case MENU_UNPACK: menu_unpack_map(); break;
-        case MENU_ADVENTURE: adventure(hero, clock); break;
+        case MENU_ADVENTURE: adventure(hero, clock, item_names); break;
         case MENU_TIME: time_menu(clock, hero); break;
         case MENU_UPGRADE_HOUSE: menu_upgrade_house(hero); break;
         case MENU_EXIT: break;

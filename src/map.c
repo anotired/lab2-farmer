@@ -234,12 +234,13 @@ static void pay_for_move(Player *player, GameTime *clock, int floor, int changed
     }
 }
 
-void adventure(Player *player, GameTime *clock)
+void adventure(Player *player, GameTime *clock, char names[max_items][max_name_len])
 {
-    if (player->stamina == 0 || clock->hour == NIGHT_HOUR) {
+    if (player->hp == 0 || player->stamina == 0 || clock->hour == NIGHT_HOUR) {
         puts("Для похода нужны силы и время до 02:00. Сначала отдохните.");
         return;
     }
+    Trip trip = {.event = "Начало похода."};
     Map *forest = calloc(1, sizeof(*forest));
     if (forest == NULL) {
         puts("Не удалось выделить память для леса.");
@@ -272,7 +273,19 @@ void adventure(Player *player, GameTime *clock)
         int dx = (command == 'D') - (command == 'A');
         int dy = (command == 'S') - (command == 'W');
         int previous_distance = forest->distance;
-        int moved = forest_move(forest, player, dx, dy);
+        int x = (player->x + dx + forest->width) % forest->width;
+        int y = (player->y + dy + forest->height) % forest->height;
+        Entity *target = &forest->entities[y * forest->width + x];
+        EntityType type = target->type;
+        int moved = 1;
+        if (type != ENT_NONE) {
+            entity_interact(target, player, &trip, names);
+            if (target->type == ENT_NONE) forest->cells[y][x] = forest_empty;
+            if (type == ENT_HEAL) moved = forest_move(forest, player, dx, dy);
+            puts(trip.event);
+        } else {
+            moved = forest_move(forest, player, dx, dy);
+        }
         if (moved < 0) {
             puts("Не удалось выделить память. Приключение завершено.");
             break;
@@ -280,8 +293,10 @@ void adventure(Player *player, GameTime *clock)
         if (moved == 0) {
             continue;
         }
-        pay_for_move(player, clock, forest->distance + 1, forest->distance != previous_distance);
-        if (player->stamina == 0 || clock->hour == NIGHT_HOUR) {
+        if (type == ENT_NONE) {
+            pay_for_move(player, clock, forest->distance + 1, forest->distance != previous_distance);
+        }
+        if (player->hp == 0 || player->stamina == 0 || clock->hour == NIGHT_HOUR) {
             int fee = player->gold / 2;
             player->gold -= fee;
             printf("Герой упал без сил. Спасатели доставили его домой за %d золота.\n", fee);

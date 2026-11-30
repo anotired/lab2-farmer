@@ -245,6 +245,7 @@ void player_card(const Player *player, int day, int hour,
     printf("Жильё: %s | Восстановление выносливости: %d%% | Утренний бонус: +%d\n",
            player->house.name, player->house.comfort_percent, player->house.morning_bonus);
     printf("Атака: %d | Защита: %d\n", player->attack, player->defense);
+    printf("Редкие трофеи — печати Хранителя: %d\n", player->guardian_seals);
     print_time(day, hour);
     write_inventory(stdout, player->inventory, item_names);
 }

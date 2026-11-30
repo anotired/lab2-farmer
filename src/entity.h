@@ -2,7 +2,7 @@
 #define ENTITY_H
 
 typedef enum EntityType {
-    ENT_NONE, ENT_TREE = 'T', ENT_ROCK = 'R', ENT_HEAL = '+', ENT_MONSTER = 'M'
+    ENT_NONE, ENT_TREE = 'T', ENT_ROCK = 'R', ENT_HEAL = '+', ENT_MONSTER = 'M', ENT_BOSS = 'B'
 } EntityType;
 
 typedef struct Entity {

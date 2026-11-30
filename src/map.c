@@ -51,6 +51,33 @@ static int populate_floor(Map *forest, const Player *player)
     return 1;
 }
 
+static void place_guardian(Map *forest, const Player *player)
+{
+    enum { GUARDIAN_INTERVAL = 3 };
+    int floor = forest->distance + 1;
+    if (floor % GUARDIAN_INTERVAL != 0) return;
+
+    int area = forest->width * forest->height;
+    int start = rand() % area;
+    int placed = 0;
+    for (int n = 0; n < area && placed < 2; ++n) {
+        int i = (start + n) % area;
+        int x = i % forest->width, y = i / forest->width;
+        if ((player->x == x && player->y == y) || forest->cells[y][x] == forest_camp) continue;
+        if (placed == 0) {
+            forest->entities[i] = entity_create(ENT_BOSS, floor);
+            forest->cells[y][x] = ENT_BOSS;
+        } else {
+            forest->entities[i] = (Entity){0};
+            forest->cells[y][x] = forest_gate;
+            forest->gate_x = x;
+            forest->gate_y = y;
+            forest->has_portal = 1;
+        }
+        ++placed;
+    }
+}
+
 int forest_generate(Map *forest, Player *player)
 {
     int x;
@@ -89,7 +116,9 @@ int forest_generate(Map *forest, Player *player)
         forest->cells[y][camp_x] = forest_empty;
     }
     forest->cells[camp_y][camp_x] = forest_camp;
-    return populate_floor(forest, player);
+    if (!populate_floor(forest, player)) return 0;
+    place_guardian(forest, player);
+    return 1;
 }
 
 void forest_draw(const Map *forest, const Player *player)
@@ -104,7 +133,7 @@ void forest_draw(const Map *forest, const Player *player)
         }
         putchar('\n');
     }
-    puts("@ — герой, T — дерево, R — камень, ^ — лагерь, P — портал, + — ягоды, M — монстр.");
+    puts("@ — герой, T — дерево, R — камень, ^ — лагерь, P — портал, + — ягоды, M — монстр, B — Хранитель, X — решётка.");
 }
 
 static int forest_place_portal(Map *forest, const Player *player)
@@ -166,6 +195,10 @@ int forest_move(Map *forest, Player *player, int dx, int dy)
     int crossed = x < 0 || x >= forest->width || y < 0 || y >= forest->height;
     x = (x + forest->width) % forest->width;
     y = (y + forest->height) % forest->height;
+    if (forest->cells[y][x] == forest_gate) {
+        puts("Решётка закрыта. Победите Хранителя B.");
+        return 0;
+    }
     if (forest->cells[y][x] == forest_tree || forest->cells[y][x] == forest_rock) {
         puts("Путь закрыт препятствием.");
         return 0;
@@ -281,6 +314,9 @@ void adventure(Player *player, GameTime *clock, char names[max_items][max_name_l
         if (type != ENT_NONE) {
             entity_interact(target, player, &trip, names);
             if (target->type == ENT_NONE) forest->cells[y][x] = forest_empty;
+            if (type == ENT_BOSS && target->type == ENT_NONE) {
+                forest->cells[forest->gate_y][forest->gate_x] = forest_portal;
+            }
             if (type == ENT_HEAL) moved = forest_move(forest, player, dx, dy);
             puts(trip.event);
         } else {

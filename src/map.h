@@ -7,11 +7,13 @@
 #define forest_min_size 5
 #define forest_max_size 30
 #define forest_obstacle_percent 20
+#define forest_gate 'X'
 #define forest_portal_crossings 3
 #define forest_empty '.'
 #define forest_tree 'T'
 #define forest_rock 'R'
 #define forest_camp '^'
+#define forest_gate 'X'
 #define forest_portal 'P'
 #define forest_hero '@'
 
@@ -23,6 +25,7 @@ typedef struct Map {
     int distance;
     int crossings;
     int has_portal;
+    int gate_x, gate_y;
 } Map;
 
 void forest_free(Map *forest);

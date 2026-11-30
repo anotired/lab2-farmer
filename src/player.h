@@ -28,6 +28,7 @@ typedef struct Player {
     int stamina, max_stamina;
     int gold;
     int attack, defense;
+    int guardian_seals;
     int x, y;
     int inventory[inventory_size];
     Farmhouse house;

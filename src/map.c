@@ -229,6 +229,29 @@ int forest_move(Map *forest, Player *player, int dx, int dy)
     return 1;
 }
 
+int forest_act(Map *forest, Player *player, int dx, int dy, Trip *trip,
+               char names[max_items][max_name_len], EntityType *action_type)
+{
+    int x = (player->x + dx + forest->width) % forest->width;
+    int y = (player->y + dy + forest->height) % forest->height;
+    Entity *target = &forest->entities[y * forest->width + x];
+    EntityType type = target->type;
+    *action_type = type;
+    int moved = 1;
+    if (type != ENT_NONE) {
+        entity_interact(target, player, trip, names);
+        if (target->type == ENT_NONE) forest->cells[y][x] = forest_empty;
+        if (type == ENT_BOSS && target->type == ENT_NONE) {
+            forest->cells[forest->gate_y][forest->gate_x] = forest_portal;
+        }
+        if (type == ENT_HEAL) moved = forest_move(forest, player, dx, dy);
+
+    } else {
+        moved = forest_move(forest, player, dx, dy);
+    }
+    return moved;
+}
+
 static int adventure_command(void)
 {
     char line[line_size];
@@ -267,6 +290,18 @@ static void pay_for_move(Player *player, GameTime *clock, int floor, int changed
     }
 }
 
+static void record_trip(const Trip *trip, int day, int floor, const char *ending)
+{
+    FILE *diary = fopen("diary.txt", "a");
+    if (diary == NULL) {
+        puts("Не удалось открыть diary.txt для отчёта.");
+        return;
+    }
+    fprintf(diary, "Поход: %s. День %d, этаж %d. Добыто ресурсов: %d. Побеждено монстров: %d.\n",
+            ending, day, floor, trip->resources, trip->victories);
+    if (fclose(diary) != 0) puts("Не удалось сохранить отчёт о походе.");
+}
+
 void adventure(Player *player, GameTime *clock, char names[max_items][max_name_len])
 {
     if (player->hp == 0 || player->stamina == 0 || clock->hour == NIGHT_HOUR) {
@@ -289,6 +324,7 @@ void adventure(Player *player, GameTime *clock, char names[max_items][max_name_l
                player->hp, player->max_hp, player->stamina, player->max_stamina,
                player->gold, forest->distance + 1, clock->hour);
         forest_draw(forest, player);
+        printf("Последнее событие: %s\n", trip.event);
         int command = adventure_command();
         if (command == EOF) {
             puts("\nВвод закрыт. Приключение завершено.");
@@ -296,6 +332,7 @@ void adventure(Player *player, GameTime *clock, char names[max_items][max_name_l
         }
         if (command == 'Q') {
             if (forest->cells[player->y][player->x] == forest_camp) {
+                record_trip(&trip, clock->day, forest->distance + 1, "возвращение");
                 puts("Вы вернулись домой из лагеря.");
                 break;
             }
@@ -305,34 +342,27 @@ void adventure(Player *player, GameTime *clock, char names[max_items][max_name_l
 
         int dx = (command == 'D') - (command == 'A');
         int dy = (command == 'S') - (command == 'W');
+        EntityType type;
         int previous_distance = forest->distance;
-        int x = (player->x + dx + forest->width) % forest->width;
-        int y = (player->y + dy + forest->height) % forest->height;
-        Entity *target = &forest->entities[y * forest->width + x];
-        EntityType type = target->type;
-        int moved = 1;
-        if (type != ENT_NONE) {
-            entity_interact(target, player, &trip, names);
-            if (target->type == ENT_NONE) forest->cells[y][x] = forest_empty;
-            if (type == ENT_BOSS && target->type == ENT_NONE) {
-                forest->cells[forest->gate_y][forest->gate_x] = forest_portal;
-            }
-            if (type == ENT_HEAL) moved = forest_move(forest, player, dx, dy);
-            puts(trip.event);
-        } else {
-            moved = forest_move(forest, player, dx, dy);
-        }
+        int moved = forest_act(forest, player, dx, dy, &trip, names, &type);
         if (moved < 0) {
             puts("Не удалось выделить память. Приключение завершено.");
             break;
         }
         if (moved == 0) {
+            snprintf(trip.event, EVENT_SIZE, "Проход закрыт.");
             continue;
         }
         if (type == ENT_NONE) {
+            snprintf(trip.event, EVENT_SIZE, "%s", forest->distance != previous_distance
+                     ? "Переход на новый этаж." : "Шаг по лесу.");
             pay_for_move(player, clock, forest->distance + 1, forest->distance != previous_distance);
         }
         if (player->hp == 0 || player->stamina == 0 || clock->hour == NIGHT_HOUR) {
+            record_trip(&trip, clock->day, forest->distance + 1, "эвакуация");
+            puts(trip.event);
+            sleep_until_morning(clock);
+            player_rest(player);
             int fee = player->gold / 2;
             player->gold -= fee;
             printf("Герой упал без сил. Спасатели доставили его домой за %d золота.\n", fee);

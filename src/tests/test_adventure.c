@@ -86,10 +86,53 @@ static void test_ring_and_portal(void)
     forest_free(&forest);
 }
 
+static void test_guardian(void)
+{
+    Player player = {.attack = 5, .defense = 2, .hp = 100, .stamina = 50};
+    Map forest = {0};
+    Trip trip = {0};
+    char names[max_items][max_name_len] = {{0}};
+    for (int floor = 1; floor <= 9; ++floor) {
+        forest.distance = floor - 1;
+        assert(forest_generate(&forest, &player));
+        int bosses = 0, gates = 0;
+        for (int i = 0; i < forest.width * forest.height; ++i) {
+            Entity *entity = &forest.entities[i];
+            gates += forest.cells[i / forest.width][i % forest.width] == forest_gate ||
+                     forest.cells[i / forest.width][i % forest.width] == forest_portal;
+            if (entity->type != ENT_BOSS) continue;
+            ++bosses;
+            Entity normal = entity_create(ENT_MONSTER, floor);
+            assert(entity->hp == 3 * normal.hp && entity->attack == 3 * normal.attack);
+            assert(entity->defense == 3 * normal.defense);
+            if (floor == 3) {
+                player.x = (i % forest.width + forest.width - 1) % forest.width;
+                player.y = i / forest.width;
+                EntityType action;
+                assert(forest.cells[forest.gate_y][forest.gate_x] == forest_gate);
+                while (entity->type == ENT_BOSS && player.hp > 0) {
+                    assert(forest_act(&forest, &player, 1, 0, &trip, names, &action) == 1);
+                }
+                assert(player.hp > 0 && player.stamina > 0);
+                assert(forest.cells[forest.gate_y][forest.gate_x] == forest_portal);
+                assert(player.guardian_seals == 1 && player.gold == 100);
+            }
+        }
+        assert(bosses == (floor % 3 == 0) && gates == bosses);
+        if (gates) {
+            player.x = (forest.gate_x + forest.width - 1) % forest.width;
+            player.y = forest.gate_y;
+            assert(forest_move(&forest, &player, 1, 0) == (floor == 3));
+        }
+    }
+    forest_free(&forest);
+}
+
 int main(void)
 {
     srand(5);
     test_generation();
+    test_guardian();
     test_ring_and_portal();
     puts("Проверки генерации, коллизий, кольца и портала пройдены.");
     return 0;

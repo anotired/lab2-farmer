@@ -2,6 +2,7 @@
 #include "utils.h"
 #include <string.h>
 #include <stdlib.h>
+#include <limits.h> /* задаёт границы целых чисел при расчёте времени и выносливости */
 
 #define diary_file "diary.txt"
 #define no_item (-1)
@@ -160,7 +161,7 @@ void menu_diary(const Player *player, int day, int hour,
 }
 
 
-static Farmhouse farmhouse_for_level(HouseLevel level)
+Farmhouse farmhouse_for_level(HouseLevel level) /* возвращает параметры сохранённого или нового уровня жилья */
 {
     enum {
         NO_UPGRADE = 0, HUT_COST = 20, HOME_COST = 50, MANSION_COST = 100,
@@ -180,8 +181,9 @@ void player_rest(Player *player)
 {
     enum { PERCENT_BASE = 100 };
     player->hp = player->max_hp;
-    player->stamina = player->max_stamina * player->house.comfort_percent / PERCENT_BASE
-                      + player->house.morning_bonus;
+    long long rested = (long long)player->max_stamina * player->house.comfort_percent / PERCENT_BASE /* рассчитывает базовое восстановление без переполнения */
+                       + player->house.morning_bonus; /* добавляет утренний бонус жилья */
+    player->stamina = rested > INT_MAX ? INT_MAX : (int)rested; /* ограничивает запас значением, которое помещается в поле героя */
 }
 
 void menu_upgrade_house(Player *player)
@@ -224,13 +226,45 @@ Player *player_create(void)
         return NULL;
     }
     initial.house = farmhouse_for_level(HOUSE_TENT);
+    initial.session_started = time(NULL); /* запоминает начало игры за нового героя */
     *player = initial;
     return player;
 }
 
+long long player_total_seconds(const Player *player) /* соединяет время текущей сессии с сохранённым итогом */
+{ /* начинает расчёт времени героя */
+    long long total = player->stats.played_seconds; /* берёт время прошлых сессий из статистики */
+    time_t now = time(NULL); /* получает текущее реальное время */
+    if (now == (time_t)-1 || player->session_started == (time_t)-1) return total; /* сохраняет прежний итог при ошибке часов */
+    double elapsed = difftime(now, player->session_started); /* вычисляет длительность сессии в секундах */
+    if (elapsed <= 0) return total; /* не уменьшает итог, если системные часы перевели назад */
+    if (elapsed >= (double)(LLONG_MAX - total)) return LLONG_MAX; /* ограничивает итог диапазоном целого числа */
+    return total + (long long)elapsed; /* возвращает накопленное время с новой сессией */
+} /* завершает расчёт времени героя */
+
+void player_print_stats(const Player *player) /* показывает накопленные показатели персонажа */
+{ /* начинает вывод статистики */
+    const Stats *stats = &player->stats; /* получает адрес статистики для чтения её полей */
+    printf("\n===== Статистика: %s =====\n", player->name); /* выводит имя владельца статистики */
+    printf("Шагов в походах: %d\n", stats->steps); /* показывает число успешных перемещений */
+    printf("Добыто дерева: %d | Добыто камня: %d | Собрано ягод: %d\n", /* подписывает собранные ресурсы */
+           stats->wood, stats->stone, stats->berries); /* передаёт три счётчика подстановки */
+    printf("Побеждено противников: %d\n", stats->enemies); /* показывает число побед в бою */
+    printf("Максимальный достигнутый этаж: %d\n", stats->deepest_floor); /* показывает рекорд глубины */
+    printf("Максимальный урон за удар: нанесено %d | получено %d\n", /* подписывает рекорды урона за один удар */
+           stats->max_dealt, stats->max_received); /* передаёт оба рекорда урона */
+    if (stats->deepest_floor > 1) { /* определяет, завершал ли герой хотя бы один этаж */
+        printf("Рекорд прохождения этажа: %lld сек.\n", stats->best_floor_seconds); /* показывает лучший результат, включая ноль секунд */
+    } else { /* обрабатывает отсутствие законченных этажей */
+        puts("Рекорд прохождения этажа: пока нет."); /* объясняет, почему время прохождения ещё не показано */
+    } /* завершает проверку рекорда */
+    printf("Общее время за героя: %lld сек.\n", player_total_seconds(player)); /* показывает время с учётом прошлых сессий */
+} /* завершает вывод статистики */
+
 void player_destroy(Player *player)
 {
     if (player != NULL) {
+        player_print_stats(player); /* показывает итог за героя перед освобождением памяти */
         printf("Память структуры по адресу %p освобождена\n", (void *)player);
         free(player);
     }

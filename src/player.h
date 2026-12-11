@@ -2,6 +2,7 @@
 #define PLAYER_H
 
 #include <stdio.h>
+#include <time.h> /* объявляет тип системного времени сессии */
 
 #define inventory_size 10
 #define max_item_id 9
@@ -22,6 +23,19 @@ typedef struct Farmhouse {
     int morning_bonus;
 } Farmhouse;
 
+typedef struct Stats { /* объединяет накопленные показатели героя */
+    int steps; /* считает успешные шаги в походах */
+    int wood; /* считает добытые деревья */
+    int stone; /* считает добытые камни */
+    int berries; /* считает собранные ягоды */
+    int enemies; /* считает побеждённых врагов, включая хранителей */
+    int deepest_floor; /* хранит наибольший посещённый этаж */
+    int max_dealt; /* хранит максимальный нанесённый урон за удар */
+    int max_received; /* хранит максимальный полученный урон за удар */
+    long long best_floor_seconds; /* хранит рекорд прохождения этажа в секундах */
+    long long played_seconds; /* хранит время игры в прошлых сессиях */
+} Stats; /* завершает описание статистики */
+
 typedef struct Player {
     char name[max_name_len];
     int hp, max_hp;
@@ -32,10 +46,15 @@ typedef struct Player {
     int x, y;
     int inventory[inventory_size];
     Farmhouse house;
+    Stats stats; /* хранит статистику этого героя */
+    time_t session_started; /* хранит время начала текущей сессии героя */
 } Player;
 
 Player *player_create(void);
 void player_destroy(Player *player);
+Farmhouse farmhouse_for_level(HouseLevel level); /* восстанавливает жильё по номеру уровня */
+long long player_total_seconds(const Player *player); /* считает время всех сессий героя */
+void player_print_stats(const Player *player); /* выводит статистику героя */
 void player_rest(Player *player);
 void menu_upgrade_house(Player *player);
 void player_card(const Player *player, int day, int hour,

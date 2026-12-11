@@ -319,6 +319,9 @@ void adventure(Player *player, GameTime *clock, char names[max_items][max_name_l
         destroy_map(forest);
         return;
     }
+    time_t floor_started = time(NULL); /* начинает отсчёт времени первого этажа */
+    Stats *stats = &player->stats; /* получает статистику героя для обновления в походе */
+    if (stats->deepest_floor == 0) stats->deepest_floor = forest->distance + 1; /* учитывает первый посещённый этаж */
     for (;;) {
         printf("\nHP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
                player->hp, player->max_hp, player->stamina, player->max_stamina,
@@ -353,10 +356,24 @@ void adventure(Player *player, GameTime *clock, char names[max_items][max_name_l
             snprintf(trip.event, EVENT_SIZE, "Проход закрыт.");
             continue;
         }
+        if ((type == ENT_NONE || type == ENT_HEAL) && stats->steps < INT_MAX) { /* считает только действия с перемещением героя */
+            ++stats->steps; /* учитывает шаг, сбор ягоды или вход в портал */
+        } /* завершает учёт шагов */
+        int changed_floor = forest->distance != previous_distance; /* определяет, перешёл ли герой на следующий этаж */
+        if (changed_floor) { /* обновляет рекорды только после успешного перехода */
+            time_t now = time(NULL); /* фиксирует конец старого и начало нового этажа */
+            double elapsed = now == (time_t)-1 || floor_started == (time_t)-1 ? 0 : difftime(now, floor_started); /* считает секунды прохождения при доступных часах */
+            long long seconds = elapsed >= (double)LLONG_MAX ? LLONG_MAX : (long long)(elapsed > 0 ? elapsed : 0); /* ограничивает время допустимым диапазоном */
+            if (stats->deepest_floor <= 1 || seconds < stats->best_floor_seconds) { /* сравнивает время с предыдущим рекордом, если он есть */
+                stats->best_floor_seconds = seconds; /* сохраняет первое или более быстрое прохождение */
+            } /* завершает проверку рекорда скорости */
+            if (forest->distance + 1 > stats->deepest_floor) stats->deepest_floor = forest->distance + 1; /* обновляет рекорд глубины */
+            floor_started = now; /* запускает отсчёт времени нового этажа */
+        } /* завершает учёт перехода */
         if (type == ENT_NONE) {
-            snprintf(trip.event, EVENT_SIZE, "%s", forest->distance != previous_distance
+            snprintf(trip.event, EVENT_SIZE, "%s", changed_floor /* выбирает сообщение по результату перемещения */
                      ? "Переход на новый этаж." : "Шаг по лесу.");
-            pay_for_move(player, clock, forest->distance + 1, forest->distance != previous_distance);
+            pay_for_move(player, clock, forest->distance + 1, changed_floor); /* применяет расход сил и награду за переход */
         }
         if (player->hp == 0 || player->stamina == 0 || clock->hour == NIGHT_HOUR) {
             record_trip(&trip, clock->day, forest->distance + 1, "эвакуация");

@@ -1,15 +1,18 @@
+#include <ctype.h> /* разбираем буквенные команды и пробелы */
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include "map.h"
 #include "player.h"
+#include "save.h" /* подключаем сохранение и загрузку героя */
 #include "utils.h"
 
 #define max_work_hours 24
 typedef enum {
     MENU_EXIT, MENU_CREATE, MENU_CARD, MENU_INVENTORY, MENU_PUT, MENU_DROP,
     MENU_DEDUPLICATE, MENU_SEARCH, MENU_DIARY, MENU_UNPACK, MENU_ADVENTURE,
-    MENU_TIME, MENU_UPGRADE_HOUSE
+    MENU_TIME, MENU_UPGRADE_HOUSE, /* сохраняем номера существующих действий */
+    MENU_SAVE, MENU_LOAD, MENU_STATS /* добавляем команды сохранения, загрузки и статистики */
 } MenuAction;
 
 static void print_menu(const Player *player)
@@ -23,8 +26,33 @@ static void print_menu(const Player *player)
          "[4] Положить предмет в слот\n[5] Выбросить предмет\n"
          "[6] Устранить дубликаты\n[7] Найти предмет по названию\n"
          "[8] Записать состояние в дневник\n[9] Расшифровать карту (input.txt)\n"
-         "[10] Отправиться в приключение\n[11] Время и режим дня\n[12] Улучшить жильё");
+         "[10] Отправиться в приключение\n[11] Время и режим дня\n[12] Улучшить жильё\n" /* сохраняем прежние пункты меню */
+         "[S] Сохранить персонажа\n[L] Загрузить персонажа\n[P] Показать статистику"); /* показываем новые буквенные команды */
 }
+
+static MenuAction read_menu_action(void) /* принимаем номер старого пункта или букву новой команды */
+{ /* начинаем чтение выбора */
+    char line[line_size]; /* готовим буфер для введённой строки */
+    for (;;) { /* повторяем запрос при неверном выборе */
+        printf("Введите действие (0-12, S/L/P): "); /* подсказываем допустимые команды */
+        if (!read_line(line, sizeof(line))) return MENU_EXIT; /* завершаем меню при закрытии ввода */
+        char command, extra; /* храним команду и возможный лишний символ */
+        if (sscanf(line, " %c %c", &command, &extra) == 1) { /* проверяем ввод одной буквы */
+            switch (toupper((unsigned char)command)) { /* приводим букву к общему регистру */
+                case 'S': return MENU_SAVE; /* выбираем запись текущего героя */
+                case 'L': return MENU_LOAD; /* выбираем чтение сохранения */
+                case 'P': return MENU_STATS; /* выбираем просмотр статистики */
+            } /* заканчиваем разбор буквенной команды */
+        } /* переходим к проверке числового варианта */
+        char *end; /* сохраняем позицию после числа */
+        long value = strtol(line, &end, 10); /* читаем номер пункта без риска переполнить целое поле */
+        if (end != line && value >= MENU_EXIT && value <= MENU_UPGRADE_HOUSE) { /* принимаем известные номера */
+            while (isspace((unsigned char)*end)) ++end; /* пропускаем конечные пробелы */
+            if (*end == '\0') return (MenuAction)value; /* возвращаем команду, если лишних символов нет */
+        } /* заканчиваем проверку номера */
+        puts("Ошибка: введите число от 0 до 12 или команду S, L, P."); /* объясняем, как исправить ввод */
+    } /* возвращаемся к запросу команды */
+} /* заканчиваем чтение выбора */
 
 static void recreate_player(Player **player)
 {
@@ -44,7 +72,8 @@ static void recreate_player(Player **player)
 static int needs_player(MenuAction action)
 {
     return (action >= MENU_CARD && action <= MENU_DIARY) ||
-           action == MENU_ADVENTURE || action == MENU_UPGRADE_HOUSE;
+           action == MENU_ADVENTURE || action == MENU_UPGRADE_HOUSE || /* сохраняем проверку похода и жилья */
+           action == MENU_SAVE || action == MENU_STATS; /* для записи и просмотра статистики нужен герой */
 }
 
 static void time_menu(GameTime *clock, Player *player)
@@ -96,16 +125,22 @@ static void dispatch(MenuAction action, Player **player, GameTime *clock,
         case MENU_ADVENTURE: adventure(hero, clock, item_names); break;
         case MENU_TIME: time_menu(clock, hero); break;
         case MENU_UPGRADE_HOUSE: menu_upgrade_house(hero); break;
+        case MENU_SAVE: player_save(hero, clock); break; /* записываем героя и часы в основной файл */
+        case MENU_LOAD: player_load(PLAYER_SAVE_FILE, player, clock); break; /* загружаем основной файл в меню фермы */
+        case MENU_STATS: player_print_stats(hero); break; /* выводим статистику созданного героя */
         case MENU_EXIT: break;
     }
 }
 
-int main(void)
+int main(int argc, char *argv[]) /* принимаем необязательное имя сохранения при запуске */
 {
+    if (argc > 2) { /* проверяем число аргументов запуска */
+        fprintf(stderr, "Использование: %s [файл сохранения]\n", argv[0]); /* показываем ожидаемую команду */
+        return EXIT_FAILURE; /* завершаемся при лишних аргументах */
+    } /* заканчиваем проверку аргументов */
     GameTime clock = {.day = 1, .hour = MORNING_HOUR};
     Player *player = NULL;
     char item_names[max_items][max_name_len];
-    int choice;
 
     srand((unsigned int)time(NULL));
     set_default_names(item_names);
@@ -115,13 +150,14 @@ int main(void)
                "Для остальных используются стандартные названия.\n",
                loaded, max_items, items_file);
     }
+    if (argc == 2) player_load(argv[1], &player, &clock); /* пробуем загрузить указанный файл перед открытием меню */
     while (!feof(stdin) && !ferror(stdin)) {
         print_menu(player);
-        if (!read_int("Введите действие", MENU_EXIT, MENU_UPGRADE_HOUSE, &choice) ||
-            choice == MENU_EXIT) {
+        MenuAction choice = read_menu_action(); /* читаем буквенный или числовой пункт */
+        if (choice == MENU_EXIT) { /* выходим из цикла после команды завершения */
             break;
         }
-        dispatch((MenuAction)choice, &player, &clock, item_names);
+        dispatch(choice, &player, &clock, item_names); /* передаём выбранное действие обработчику меню */
     }
     player_destroy(player);
     puts("Вы вышли из игры");

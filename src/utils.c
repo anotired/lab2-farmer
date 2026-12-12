@@ -4,6 +4,7 @@
 #include <string.h>
 #include <errno.h>
 #include <ctype.h>
+#include <limits.h> /* используем максимальное значение игрового дня */
 
 #define input_file "input.txt"
 #define output_file "output.txt"
@@ -109,13 +110,14 @@ int hours_until_night(const GameTime *clock)
 void advance_time(GameTime *clock, int hours)
 {
     int total = clock->hour + hours;
-    clock->day += total / HOURS_IN_DAY;
+    int passed_days = total / HOURS_IN_DAY; /* считаем, сколько раз пересекли полночь */
+    clock->day = clock->day > INT_MAX - passed_days ? INT_MAX : clock->day + passed_days; /* обновляем день без переполнения после загрузки */
     clock->hour = total % HOURS_IN_DAY;
 }
 
 void sleep_until_morning(GameTime *clock)
 {
-    clock->day++;
+    if (clock->day < INT_MAX) ++clock->day; /* добавляем день, пока значение помещается в поле */
     clock->hour = MORNING_HOUR;
 }
 

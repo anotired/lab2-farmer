@@ -7,9 +7,10 @@
 #include <string.h> /* сравниваем и проверяем строки */
 #include <unistd.h> /* закрываем дескриптор при ошибке создания потока */
 
-#define SAVE_HEADER "FARMER 1" /* обозначаем первую версию формата сохранения */
+#define SAVE_HEADER "FARMER 2" /* обозначаем формат с реальной меткой времени */
+#define SAVE_HEADER_WITHOUT_TIME "FARMER 1" /* распознаём ранний формат без метки времени */
 
-static int write_profile(FILE *file, const Player *player, const GameTime *clock) /* записываем поля в порядке чтения */
+static int write_profile(FILE *file, const Player *player, const GameTime *clock, time_t saved_at) /* записываем профиль вместе с моментом сохранения */
 { /* начинаем запись профиля */
     const Stats *stats = &player->stats; /* получаем адрес статистики героя */
     const int fields[] = { /* собираем числовые поля профиля и времени */
@@ -32,7 +33,8 @@ static int write_profile(FILE *file, const Player *player, const GameTime *clock
     for (size_t i = 0; i < sizeof(counters) / sizeof(counters[0]); ++i) { /* перебираем значения статистики */
         if (fprintf(file, "%d\n", counters[i]) < 0) return 0; /* сохраняем значение на отдельной строке */
     } /* заканчиваем запись счётчиков */
-    return fprintf(file, "%lld\n%lld\n", stats->best_floor_seconds, player_total_seconds(player)) >= 0; /* сохраняем рекорд этажа и время всех сессий */
+    return fprintf(file, "%lld\n%lld\n%lld\n", /* выделяем отдельную строку для каждого показателя времени */
+                   stats->best_floor_seconds, player_total_seconds(player), (long long)saved_at) >= 0; /* записываем рекорд, время игры и реальную метку сохранения */
 } /* заканчиваем формирование профиля */
 
 static int read_save_line(FILE *file, char *line, int capacity) /* читаем полную строку заданного размера */
@@ -64,7 +66,7 @@ static int read_int_field(FILE *file, int *field) /* читаем поле, ко
     return 1; /* сообщаем об успешном чтении поля */
 } /* заканчиваем чтение целого поля */
 
-static int read_profile(FILE *file, Player *player, GameTime *clock) /* читаем все данные во временный профиль */
+static int read_profile(FILE *file, Player *player, GameTime *clock, time_t *saved_at) /* читаем данные героя и метку сохранения */
 { /* начинаем разбор сохранения */
     char header[line_size]; /* выделяем буфер для строки версии */
     char name[max_name_len + 2]; /* оставляем место для перевода строки и нулевого символа */
@@ -80,7 +82,9 @@ static int read_profile(FILE *file, Player *player, GameTime *clock) /* чита
         &stats->enemies, &stats->deepest_floor, &stats->max_dealt, &stats->max_received /* указываем победы, глубину и урон */
     }; /* заканчиваем список полей статистики */
 
-    if (!read_save_line(file, header, sizeof(header)) || strcmp(header, SAVE_HEADER) != 0) return 0; /* принимаем только известный формат */
+    if (!read_save_line(file, header, sizeof(header))) return 0; /* читаем обязательную строку версии */
+    int with_time = strcmp(header, SAVE_HEADER) == 0; /* определяем, есть ли строка с меткой времени */
+    if (!with_time && strcmp(header, SAVE_HEADER_WITHOUT_TIME) != 0) return 0; /* отклоняем неизвестную версию */
     if (!read_save_line(file, name, sizeof(name))) return 0; /* считываем имя вместе с переводом строки */
     if (name[0] == '\0' || strlen(name) >= sizeof(player->name)) return 0; /* проверяем длину имени */
     strcpy(player->name, name); /* переносим проверенное имя в профиль */
@@ -94,6 +98,12 @@ static int read_profile(FILE *file, Player *player, GameTime *clock) /* чита
         if (!read_int_field(file, counters[i])) return 0; /* проверяем очередной счётчик */
     } /* заканчиваем чтение счётчиков */
     if (!read_number(file, &stats->best_floor_seconds) || !read_number(file, &stats->played_seconds)) return 0; /* читаем оба показателя реального времени */
+    if (with_time) { /* разбираем метку только в новой версии файла */
+        long long timestamp; /* читаем текстовое время через широкий целочисленный тип */
+        if (!read_number(file, &timestamp)) return 0; /* отклоняем отсутствующую или некорректную метку */
+        *saved_at = (time_t)timestamp; /* преобразуем метку в системный тип времени */
+        if (*saved_at == (time_t)-1 || (long long)*saved_at != timestamp) return 0; /* проверяем допустимость преобразования */
+    } /* заканчиваем чтение метки */
     if (fgetc(file) != EOF || ferror(file)) return 0; /* проверяем конец файла и ошибки чтения */
 
     if (house_level >= HOUSE_LEVELS || clock->day < 1 || clock->hour >= HOURS_IN_DAY) return 0; /* проверяем допустимость жилья и часов */
@@ -103,8 +113,27 @@ static int read_profile(FILE *file, Player *player, GameTime *clock) /* чита
     return 1; /* сообщаем, что профиль можно загрузить */
 } /* заканчиваем разбор сохранения */
 
+static void award_offline_income(Player *player, time_t saved_at) /* начисляем доход за минуты после сохранения */
+{ /* начинаем расчёт офлайн-прогресса */
+    enum { SECONDS_PER_MINUTE = 60, MINUTES_PER_DAY = 24 * 60, GOLD_PER_MINUTE = 2 }; /* задаём единицы времени, суточный предел и ставку */
+    if (saved_at == (time_t)-1 || player->session_started == (time_t)-1) return; /* без реальной метки загрузка проходит без начисления */
+    double seconds = difftime(player->session_started, saved_at); /* считаем прошедшие секунды между сохранением и загрузкой */
+    const int limit = MINUTES_PER_DAY * SECONDS_PER_MINUTE; /* выражаем предел начисления в секундах */
+    int minutes = seconds > 0 ? (int)(seconds < limit ? seconds : limit) / SECONDS_PER_MINUTE : 0; /* отбрасываем неполные минуты, будущие даты и время сверх суток */
+    int earned = minutes * GOLD_PER_MINUTE; /* считаем доход за полные минуты */
+    if (earned > INT_MAX - player->gold) earned = INT_MAX - player->gold; /* ограничиваем доход доступным диапазоном золота */
+    player->gold += earned; /* прибавляем доход к загруженному балансу */
+    printf("Вы отсутствовали %s%d минут. Ваша ферма заработала %d золота!\n", /* показываем зачтённое время и фактическую награду */
+           seconds >= limit + SECONDS_PER_MINUTE ? "не менее " : "", minutes, earned); /* уточняем, когда срок превысил предел начисления */
+} /* заканчиваем начисление дохода */
+
 int player_save(const Player *player, const GameTime *clock) /* сохраняем профиль через временный файл */
 { /* начинаем сохранение */
+    time_t saved_at = time(NULL); /* фиксируем настоящее системное время сохранения */
+    if (saved_at == (time_t)-1 || difftime(saved_at, (time_t)0) < 0) { /* проверяем доступность корректного времени */
+        puts("Не удалось получить системное время для сохранения."); /* объясняем отказ в записи без времени */
+        return 0; /* сохраняем прежний файл при ошибке часов */
+    } /* заканчиваем проверку времени */
     char temporary[] = PLAYER_SAVE_FILE ".tmp.XXXXXX"; /* задаём шаблон имени в каталоге основного файла */
     int descriptor = mkstemp(temporary); /* создаём отдельный временный файл для этой записи */
     if (descriptor == -1) { /* проверяем возможность создать файл */
@@ -119,7 +148,7 @@ int player_save(const Player *player, const GameTime *clock) /* сохраняе
         return 0; /* завершаем попытку записи */
     } /* заканчиваем проверку потока */
 
-    int written = write_profile(file, player, clock); /* записываем состояние во временный файл */
+    int written = write_profile(file, player, clock, saved_at); /* записываем состояние и реальную метку во временный файл */
     if (fclose(file) != 0) written = 0; /* учитываем ошибки сброса буфера на диск */
     if (!written || rename(temporary, PLAYER_SAVE_FILE) != 0) { /* заменяем старый файл только после успешной записи */
         remove(temporary); /* убираем временный файл после ошибки */
@@ -140,7 +169,8 @@ int player_load(const char *filename, Player **player, GameTime *clock) /* за�
     } /* заканчиваем проверку открытия */
     Player loaded = {0}; /* готовим временного героя с нулевыми полями */
     GameTime loaded_clock = {0}; /* готовим временные игровые часы */
-    int valid = read_profile(file, &loaded, &loaded_clock); /* читаем профиль и проверяем его поля */
+    time_t saved_at = (time_t)-1; /* обозначаем отсутствие метки до чтения файла */
+    int valid = read_profile(file, &loaded, &loaded_clock, &saved_at); /* проверяем данные профиля, включая метку новой версии */
     if (fclose(file) != 0) valid = 0; /* закрываем файл и учитываем ошибку закрытия */
     if (!valid) { /* оставляем прежнего героя при повреждении файла */
         printf("Файл сохранения %s повреждён или имеет неизвестный формат.\n", filename); /* объясняем отказ в загрузке */
@@ -157,5 +187,6 @@ int player_load(const char *filename, Player **player, GameTime *clock) /* за�
     *player = replacement; /* передаём новый адрес вызывающей функции */
     *clock = loaded_clock; /* подменяем часы значениями из файла */
     printf("Персонаж %s загружен из %s.\n", replacement->name, filename); /* подтверждаем загрузку */
+    award_offline_income(replacement, saved_at); /* начисляем пассивный доход для успешно загруженного героя */
     return 1; /* возвращаем признак успеха */
 } /* заканчиваем загрузку */
